@@ -6,6 +6,7 @@ import type { TradersPayload } from '@/lib/grad-traders-server';
 import { ago, dateShort, short } from '@/lib/format';
 import { useApi } from './useApi';
 import { WalletButton } from './WalletButton';
+import { embedSnippet } from '@/lib/grad-widget';
 
 /**
  * The pm-AMM graduation markets page: every market grad_resolver holds on devnet, its YES price, the pool's progress
@@ -49,6 +50,14 @@ export function GraduationMarkets({ initial }: { initial: GradPayload | null }) 
   // the server render (otherwise React reports a hydration mismatch).
   const [now, setNow] = useState<number | null>(null);
   useEffect(() => { setNow(Date.now() / 1000); const t = setInterval(() => setNow(Date.now() / 1000), 10_000); return () => clearInterval(t); }, []);
+
+  // deep links from the embeddable widget: ?market=<binding> selects a market, ?open=<pool> pre-fills "Open a market"
+  const [openPool, setOpenPool] = useState<string | null>(null);
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get('market')) setSelected(q.get('market'));
+    if (q.get('open')) setOpenPool(q.get('open'));
+  }, []);
 
   const current = markets.find((m) => m.binding.address === selected) ?? markets[0] ?? null;
   const busy = step !== 'idle';
@@ -124,7 +133,8 @@ export function GraduationMarkets({ initial }: { initial: GradPayload | null }) 
             onClaim={() => send('Winnings claimed', async (lib) => lib.claimPlan(publicKey!, current.binding.address, current.pm!))}
             onCrank={(s) => send(CRANK[s].done, async (lib) => lib.crankPlan(s, publicKey!, current.binding, current.pm!))}
           />}
-          <OpenMarket wallet={wallet ?? null} busy={busy} step={step} now={now ?? Date.now() / 1000}
+          {current && <EmbedBox pool={current.binding.pool} />}
+          <OpenMarket key={openPool ?? ''} initialPool={openPool} wallet={wallet ?? null} busy={busy} step={step} now={now ?? Date.now() / 1000}
             onOpen={(pool, deadline, seedRaw) => send('Market opened', async (lib) => {
               const [w3, dbc] = await Promise.all([import('@solana/web3.js'), import('@/lib/dbc')]);
               const acc = await new w3.Connection(lib.GRAD_RPC, 'confirmed').getAccountInfo(new w3.PublicKey(pool));
@@ -253,9 +263,9 @@ function TradeBox({ m, wallet, holding, busy, step, onSwap, onClaim, onCrank }: 
   );
 }
 
-function OpenMarket({ wallet, busy, step, now, onOpen }: { wallet: string | null; busy: boolean; step: Step; now: number; onOpen: (pool: string, deadline: number, seedRaw: bigint) => void }) {
-  const [open, setOpen] = useState(false);
-  const [pool, setPool] = useState('');
+function OpenMarket({ initialPool, wallet, busy, step, now, onOpen }: { initialPool: string | null; wallet: string | null; busy: boolean; step: Step; now: number; onOpen: (pool: string, deadline: number, seedRaw: bigint) => void }) {
+  const [open, setOpen] = useState(!!initialPool);
+  const [pool, setPool] = useState(initialPool ?? '');
   const [secs, setSecs] = useState(86400);
   const [seed, setSeed] = useState('100');
   const ok = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(pool.trim()) && Number(seed) >= 1;
@@ -285,6 +295,26 @@ function OpenMarket({ wallet, busy, step, now, onOpen }: { wallet: string | null
           {!wallet ? <WalletButton /> : <button type="submit" className="btn btn-primary h-9 flex-1" disabled={busy || !ok}>{step === 'building' ? 'Building…' : step === 'signing' ? 'Approve in wallet…' : step === 'broadcasting' ? 'Broadcasting…' : 'Sign & open'}</button>}
         </div>
       </form>
+    </section>
+  );
+}
+
+/** The two lines a launchpad pastes to show this pool's market next to its buy button (public/widget.js). */
+function EmbedBox({ pool }: { pool: string }) {
+  const [shown, setShown] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const code = embedSnippet(pool);
+  if (!shown) return <button type="button" className="btn h-9 w-full" onClick={() => setShown(true)}>Embed this market on a launchpad</button>;
+  return (
+    <section className="card p-5" aria-labelledby="embed-h">
+      <h2 id="embed-h" className="font-medium">Embed on a launchpad</h2>
+      <p className="mt-1 text-xs text-fog">Paste next to the buy button. The card shows this pool&apos;s live market, or a link to open one, and updates every 20 s.</p>
+      <pre className="mono mt-3 overflow-x-auto whitespace-pre rounded-md border border-line bg-ink p-3 text-[11px] text-paper">{code}</pre>
+      <div className="mt-2 flex gap-2">
+        <button type="button" className="btn h-8 flex-1 text-xs" onClick={() => navigator.clipboard?.writeText(code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })}>{copied ? 'Copied' : 'Copy'}</button>
+        <a className="btn h-8 flex-1 text-xs" href={`/embed/graduation?pool=${pool}`} target="_blank" rel="noopener noreferrer">Preview ↗</a>
+      </div>
+      <p className="mt-2 text-[11px] text-fog-2">Drawing your own card? <a href={`/api/graduation/widget?pool=${pool}`} target="_blank" rel="noopener noreferrer" className="mono">/api/graduation/widget</a> returns the same numbers as JSON.</p>
     </section>
   );
 }
