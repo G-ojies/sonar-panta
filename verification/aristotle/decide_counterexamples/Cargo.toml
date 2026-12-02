@@ -1,0 +1,15 @@
+[package]
+name = "decide_counterexamples"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Standalone harness: not a member of the parent workspace.
+[workspace]
+
+[dependencies]
+curve_market = { path = "../../../onchain/programs/curve_market", features = ["no-entrypoint"] }
+anchor-lang = { version = "=1.0.2", features = ["init-if-needed"] }
+
+[profile.release]
+overflow-checks = true
